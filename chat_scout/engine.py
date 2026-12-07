@@ -11,6 +11,21 @@ from typing import Iterable
 DEFAULT_DB_PATH = Path(r"C:\Users\user pc\.gemini\antigravity\conversation_summaries.db")
 DEFAULT_BRAIN_DIR = Path(r"C:\Users\user pc\.gemini\antigravity\brain")
 FTS_RESERVED = {"AND", "OR", "NOT", "NEAR"}
+STOPWORDS = {
+    "i", "me", "my", "you", "your", "we", "our", "they", "them", "their", "it", "its",
+    "a", "an", "the", "and", "or", "but", "if", "so", "as", "at", "by", "for", "from",
+    "in", "into", "of", "on", "to", "with", "is", "am", "are", "was", "were", "be",
+    "been", "being", "have", "has", "had", "having", "do", "does", "did", "will",
+    "would", "could", "should", "can", "may", "might", "must", "shall", "that", "this",
+    "these", "those", "what", "which", "who", "whom", "where", "when", "why", "how",
+    "all", "any", "both", "each", "every", "more", "most", "other", "some", "such",
+    "no", "nor", "not", "only", "own", "same", "than", "too", "very", "just", "also",
+    "then", "now", "here", "there", "about", "over", "once", "still", "even", "since",
+    "while", "like", "chat", "talked", "told", "said", "suggested", "asked", "needed",
+    "need", "want", "wanted", "get", "got", "set", "up", "out", "off", "one", "single",
+    "way", "thing", "things", "matter", "ultimately", "basically", "actually", "really",
+    "ets", "etc", "resulted", "pick", "creating", "create", "make", "made",
+}
 
 
 @dataclass
@@ -63,10 +78,12 @@ def _tokenize(query: str) -> list[str]:
     raw_tokens = re.findall(r"[A-Za-z0-9_.-]+", query)
     tokens: list[str] = []
     for tok in raw_tokens:
-        cleaned = tok.strip(".-_")
+        cleaned = tok.strip(".-_").lower()
         if not cleaned:
             continue
-        if cleaned.upper() in FTS_RESERVED:
+        if cleaned.upper() in FTS_RESERVED or cleaned in STOPWORDS:
+            continue
+        if len(cleaned) < 2:
             continue
         if cleaned not in tokens:
             tokens.append(cleaned)
@@ -76,8 +93,10 @@ def _tokenize(query: str) -> list[str]:
 def _build_fts_queries(tokens: list[str]) -> list[str]:
     if not tokens:
         return []
-    quoted = [f'"{t.replace(chr(34), "")}"' for t in tokens]
-    queries = [" AND ".join(quoted)]
+    quoted = [f'"{t.replace(chr(34), "")}"' for t in tokens[:16]]
+    queries = []
+    if len(quoted) <= 6:
+        queries.append(" AND ".join(quoted))
     if len(quoted) > 1:
         queries.append(" OR ".join(quoted))
     return queries
@@ -109,7 +128,8 @@ def _search_fts(db_path: Path, tokens: list[str], limit: int) -> dict[str, ChatM
                         COALESCE(s.nesting_depth, 0),
                         bm25(conversations_fts) AS rank_score,
                         snippet(conversations_fts, 13, '[', ']', '...', 14) AS u_snip,
-                        snippet(conversations_fts, 14, '[', ']', '...', 14) AS a_snip
+                        snippet(conversations_fts, 14, '[', ']', '...', 14) AS a_snip,
+                        COALESCE(f.user_body, '') || ' ' || COALESCE(f.agent_body, '') AS full_body
                     FROM conversations_fts f
                     LEFT JOIN conversation_summaries s
                         ON f.conversation_id = s.conversation_id
@@ -134,14 +154,20 @@ def _search_fts(db_path: Path, tokens: list[str], limit: int) -> dict[str, ChatM
                     rank_score,
                     u_snip,
                     a_snip,
+                    full_body,
                 ) = row
-                # bm25() in SQLite is negative (more negative = better match)
-                rel = abs(float(rank_score)) + (10.0 if " AND " in fts_q else 1.0)
                 snips = [
                     _clean_snippet(s)
                     for s in (u_snip, a_snip)
                     if s and s.strip()
                 ]
+                combined_low = " ".join([title or "", full_body or ""]).lower()
+                matched_kw = sum(1 for t in tokens if t in combined_low)
+                coverage = matched_kw / max(1, len(tokens))
+                is_and = " AND " in fts_q
+                if not is_and and len(tokens) >= 3 and matched_kw < 2:
+                    continue
+                rel = (coverage * 100.0) + abs(float(rank_score)) + (25.0 if is_and else 0.0)
                 if cid not in matches:
                     matches[cid] = ChatMatch(
                         conversation_id=cid,
@@ -182,6 +208,8 @@ def _extract_jsonl_text(path: Path) -> Iterable[str]:
                 for key in ("text", "content", "message", "user_input", "output"):
                     val = obj.get(key)
                     if isinstance(val, str) and val.strip():
+                        if "<SYSTEM_MESSAGE>" in val or "[STANDING INVARIANTS" in val or "user-invariants.md" in val:
+                            continue
                         yield val
 
 
@@ -237,7 +265,11 @@ def _search_transcripts(
                         snippets.append(_clean_snippet(chunk)[:200])
 
         if hit_tokens:
-            score = (len(hit_tokens) / len(low_tokens)) * 10.0
+            coverage = len(hit_tokens) / len(low_tokens)
+            min_hits = 2 if len(low_tokens) < 4 else max(2, len(low_tokens) // 2)
+            if len(low_tokens) >= 3 and len(hit_tokens) < min_hits:
+                continue
+            score = (coverage * 100.0) + min(10.0, line_count * 0.1)
             found[cid] = ChatMatch(
                 conversation_id=cid,
                 title="(unindexed transcript)",
@@ -280,6 +312,11 @@ def search_chats(
         key=lambda m: (m.score, m.step_count),
         reverse=True,
     )
+    if ranked and len(tokens) >= 3:
+        top_score = ranked[0].score
+        # Drop low-confidence tail noise when a strong match exists
+        if top_score >= 40.0:
+            ranked = [m for m in ranked if m.score >= max(20.0, top_score * 0.55)]
     return ranked[:limit]
 
 

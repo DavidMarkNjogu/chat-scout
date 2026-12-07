@@ -19,7 +19,7 @@ def run_overlay_query(
     query: str,
     db_path: Path = DEFAULT_DB_PATH,
     brain_dir: Path = DEFAULT_BRAIN_DIR,
-    limit: int = 15,
+    limit: int = 5,
     merge_threshold: int = 250,
 ) -> dict[str, Any]:
     matches = search_chats(query, db_path=db_path, brain_dir=brain_dir, limit=limit)
@@ -131,15 +131,12 @@ def launch_overlay(
             return
         vals = tree.item(sel[0], "values")
         if len(vals) >= 4:
+            title = vals[2]
             link = vals[3]
+            md_link = f"[{title}]({link})"
             root.clipboard_clear()
-            root.clipboard_append(link)
-            status_var.set(f"Copied {link} to clipboard.")
-            try:
-                if sys.platform == "win32":
-                    os.startfile(link)
-            except OSError:
-                pass
+            root.clipboard_append(md_link)
+            status_var.set(f"Copied {md_link} — paste into any Antigravity chat to click & open.")
 
     def copy_brief():
         txt = brief_box.get("1.0", tk.END).strip()

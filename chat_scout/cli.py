@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("query", help="Remembered topic, phrase, or keywords")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="Path to conversation_summaries.db")
     parser.add_argument("--brain", type=Path, default=DEFAULT_BRAIN_DIR, help="Path to brain/ directory")
-    parser.add_argument("--limit", type=int, default=12, help="Max results")
+    parser.add_argument("--limit", type=int, default=5, help="Max results")
     parser.add_argument(
         "--merge-threshold",
         type=int,

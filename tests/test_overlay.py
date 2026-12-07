@@ -43,6 +43,10 @@ class TestOverlay(unittest.TestCase):
         exe = shutil.which("chat-scout-overlay")
         self.assertIsNotNone(exe, "chat-scout-overlay must be on PATH globally")
 
+    def test_overlay_does_not_call_os_startfile_on_unregistered_conversation_scheme(self):
+        overlay_src = (ROOT / "chat_scout" / "overlay.py").read_text(encoding="utf-8")
+        self.assertNotIn("os.startfile", overlay_src)
+
 
 if __name__ == "__main__":
     unittest.main()

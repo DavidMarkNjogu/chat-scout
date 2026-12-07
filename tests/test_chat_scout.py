@@ -217,6 +217,27 @@ class TestChatScoutEngine(unittest.TestCase):
         )
         self.assertEqual([r.conversation_id for r in res], ["unindexed-2222"])
 
+    def test_long_natural_language_prompt_filters_stopwords_and_avoids_noise(self):
+        from chat_scout.engine import search_chats
+
+        long_prompt = (
+            "I had a chat where i talked about global env and mcp_config. "
+            "like since i had my other integrations setup on the other one I needed to switch over "
+            "and it resulted in having to reconfigure each and every single one once more. "
+            "you suggested creating a safe global env so both still have it set up get it"
+        )
+        results = search_chats(
+            long_prompt,
+            db_path=self.db_path,
+            brain_dir=self.brain_dir,
+            limit=5,
+        )
+        ids = [r.conversation_id for r in results]
+        # Must find the exact matching chat(s) and NOT return unrelated CSS grid chat
+        self.assertIn("master-40d07bf7", ids)
+        self.assertNotIn("unrelated-9999", ids)
+        self.assertLessEqual(len(results), 3)
+
     def test_cli_json_output(self):
         proc = subprocess.run(
             [
