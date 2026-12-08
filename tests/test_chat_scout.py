@@ -276,6 +276,45 @@ class TestChatScoutEngine(unittest.TestCase):
             )
         )
 
+    def test_fts_aggregates_keyword_coverage_across_chunks(self):
+        from chat_scout.engine import search_chats
+
+        conn = sqlite3.connect(str(self.db_path))
+        conn.execute(
+            "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("chunked-7936", "Multi Chunk Thread", "Multi Chunk Thread", 321, "2026-11-12", "[]", "", 0),
+        )
+        conn.execute(
+            """INSERT INTO conversations_fts (
+                conversation_id, chunk_index, chunk_first_step, chunk_last_step,
+                last_modified_time, step_count, last_step_created_at, archived,
+                user_step_byte_offsets, agent_step_byte_offsets, title, workspace,
+                project, user_body, agent_body
+            ) VALUES (?, 0, 0, 100, '2026-11-12', 321, '2026-11-12', 0, '', '', 'Multi Chunk Thread', '[]', '', ?, ?)""",
+            ("chunked-7936", "wire floot and gmail", "calendar and drive"),
+        )
+        conn.execute(
+            """INSERT INTO conversations_fts (
+                conversation_id, chunk_index, chunk_first_step, chunk_last_step,
+                last_modified_time, step_count, last_step_created_at, archived,
+                user_step_byte_offsets, agent_step_byte_offsets, title, workspace,
+                project, user_body, agent_body
+            ) VALUES (?, 1, 101, 321, '2026-11-12', 321, '2026-11-12', 0, '', '', 'Multi Chunk Thread', '[]', '', ?, ?)""",
+            ("chunked-7936", "add to global mcp setup", "configured globally"),
+        )
+        conn.commit()
+        conn.close()
+
+        results = search_chats(
+            "floot gmail global mcp",
+            db_path=self.db_path,
+            brain_dir=self.brain_dir,
+            limit=5,
+        )
+        self.assertGreaterEqual(len(results), 1)
+        self.assertEqual(results[0].conversation_id, "chunked-7936")
+        self.assertGreaterEqual(results[0].score, 100.0)
+
     def test_cli_json_output(self):
         proc = subprocess.run(
             [

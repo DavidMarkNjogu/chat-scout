@@ -53,13 +53,15 @@ def run_overlay_query(
 def launch_overlay(
     db_path: Path = DEFAULT_DB_PATH,
     brain_dir: Path = DEFAULT_BRAIN_DIR,
-) -> None:
+    run_mainloop: bool = True,
+) -> Any:
     import tkinter as tk
     from tkinter import ttk
 
     root = tk.Tk()
     root.title("Chat Scout — Zero-Clutter Search")
     root.geometry("860x600")
+    root.minsize(680, 480)
     root.configure(bg="#111418")
     root.attributes("-topmost", True)
 
@@ -167,14 +169,33 @@ def launch_overlay(
 
     btn_frame = ttk.Frame(top)
     btn_frame.pack(side=tk.RIGHT)
-    tk.Button(btn_frame, text="Search", command=do_search, bg="#238636", fg="#ffffff", relief=tk.FLAT, padx=12, pady=6).pack(side=tk.LEFT, padx=(0, 6))
-    tk.Button(btn_frame, text="Recover MD", command=recover_selected, bg="#1f6feb", fg="#ffffff", relief=tk.FLAT, padx=12, pady=6).pack(side=tk.LEFT, padx=(0, 6))
-    tk.Button(btn_frame, text="Copy Brief", command=copy_brief, bg="#30363d", fg="#e6edf3", relief=tk.FLAT, padx=12, pady=6).pack(side=tk.LEFT)
+    b_search = tk.Button(btn_frame, text="Search", command=do_search, bg="#238636", fg="#ffffff", relief=tk.FLAT, padx=12, pady=6)
+    b_search.pack(side=tk.LEFT, padx=(0, 6))
+    b_recover = tk.Button(btn_frame, text="Recover MD", command=recover_selected, bg="#1f6feb", fg="#ffffff", relief=tk.FLAT, padx=12, pady=6)
+    b_recover.pack(side=tk.LEFT, padx=(0, 6))
+    b_copy = tk.Button(btn_frame, text="Copy Brief", command=copy_brief, bg="#30363d", fg="#e6edf3", relief=tk.FLAT, padx=12, pady=6)
+    b_copy.pack(side=tk.LEFT)
 
     entry.bind("<Return>", do_search)
     tree.bind("<Double-1>", on_double_click)
     root.bind("<Escape>", lambda _e: root.destroy())
+
+    if not run_mainloop:
+        return root, {
+            "entry": entry,
+            "query_var": query_var,
+            "tree": tree,
+            "brief_box": brief_box,
+            "status_var": status_var,
+            "buttons": [b_search, b_recover, b_copy],
+            "do_search": do_search,
+            "recover_selected": recover_selected,
+            "copy_brief": copy_brief,
+            "on_double_click": on_double_click,
+        }
+
     root.mainloop()
+    return None
 
 
 if __name__ == "__main__":

@@ -114,8 +114,10 @@ def _search_fts(db_path: Path, tokens: list[str], limit: int) -> dict[str, ChatM
         return {}
 
     uri = f"file:{db_path.as_posix()}?mode=ro"
-    conn = sqlite3.connect(uri, uri=True)
+    conn = sqlite3.connect(uri, uri=True, timeout=5.0)
     matches: dict[str, ChatMatch] = {}
+    matched_tokens_by_id: dict[str, set[str]] = {}
+    best_bm25_by_id: dict[str, float] = {}
     try:
         for fts_q in _build_fts_queries(tokens):
             try:
@@ -140,11 +142,12 @@ def _search_fts(db_path: Path, tokens: list[str], limit: int) -> dict[str, ChatM
                     ORDER BY rank_score
                     LIMIT ?
                     """,
-                    (fts_q, limit * 3),
+                    (fts_q, limit * 5),
                 ).fetchall()
             except sqlite3.OperationalError:
                 continue
 
+            is_and = " AND " in fts_q
             for row in rows:
                 (
                     cid,
@@ -165,12 +168,16 @@ def _search_fts(db_path: Path, tokens: list[str], limit: int) -> dict[str, ChatM
                     if s and s.strip()
                 ]
                 combined_low = " ".join([title or "", full_body or ""]).lower()
-                matched_kw = sum(1 for t in tokens if t in combined_low)
-                coverage = matched_kw / max(1, len(tokens))
-                is_and = " AND " in fts_q
-                if not is_and and len(tokens) >= 3 and matched_kw < 2:
+                chunk_tokens = {t for t in tokens if t in combined_low}
+                agg_tokens = matched_tokens_by_id.setdefault(cid, set())
+                agg_tokens.update(chunk_tokens)
+                bm25_val = abs(float(rank_score))
+                best_bm25_by_id[cid] = max(best_bm25_by_id.get(cid, 0.0), bm25_val)
+
+                if not is_and and len(tokens) >= 3 and len(agg_tokens) < 2:
                     continue
-                rel = (coverage * 100.0) + abs(float(rank_score)) + (25.0 if is_and else 0.0)
+                coverage = len(agg_tokens) / max(1, len(tokens))
+                rel = (coverage * 100.0) + best_bm25_by_id[cid] + (25.0 if is_and else 0.0)
                 if cid not in matches:
                     matches[cid] = ChatMatch(
                         conversation_id=cid,
@@ -190,19 +197,23 @@ def _search_fts(db_path: Path, tokens: list[str], limit: int) -> dict[str, ChatM
                     for s in snips:
                         if s not in existing.snippets and len(existing.snippets) < 4:
                             existing.snippets.append(s)
-            if len(matches) >= limit and " AND " in fts_q:
+            if len(matches) >= limit and is_and:
                 break
     finally:
         conn.close()
     return matches
 
 
-def _extract_jsonl_text(path: Path) -> Iterable[str]:
+def _extract_jsonl_text(path: Path, filter_tokens: list[str] | None = None) -> Iterable[str]:
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
         for line in f:
             line = line.strip()
             if not line:
                 continue
+            if filter_tokens:
+                low_line = line.lower()
+                if not any(t in low_line for t in filter_tokens):
+                    continue
             try:
                 obj = json.loads(line)
             except json.JSONDecodeError:
@@ -251,7 +262,7 @@ def _search_transcripts(
 
         for fpath in candidate_files:
             if fpath.suffix == ".jsonl":
-                chunks = _extract_jsonl_text(fpath)
+                chunks = _extract_jsonl_text(fpath, filter_tokens=low_tokens)
             else:
                 try:
                     chunks = [fpath.read_text(encoding="utf-8", errors="ignore")]
