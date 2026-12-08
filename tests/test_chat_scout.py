@@ -238,6 +238,44 @@ class TestChatScoutEngine(unittest.TestCase):
         self.assertNotIn("unrelated-9999", ids)
         self.assertLessEqual(len(results), 3)
 
+    def test_pb_existence_detection_and_transcript_recovery(self):
+        from chat_scout.engine import recover_conversation, search_chats
+
+        conv_dir = self.tmp_path / "conversations"
+        conv_dir.mkdir()
+        (conv_dir / "master-40d07bf7.pb").write_bytes(b"fake-pb")
+
+        results = search_chats(
+            "global env safe",
+            db_path=self.db_path,
+            brain_dir=self.brain_dir,
+            conversations_dir=conv_dir,
+        )
+        by_id = {r.conversation_id: r for r in results}
+        self.assertTrue(by_id["master-40d07bf7"].has_pb)
+        self.assertFalse(by_id["small-sat-1111"].has_pb)
+
+        out_file = recover_conversation(
+            "small-sat-1111",
+            db_path=self.db_path,
+            brain_dir=self.brain_dir,
+            out_dir=self.tmp_path / "recovered",
+        )
+        self.assertIsNotNone(out_file)
+        self.assertTrue(out_file.exists())
+        text = out_file.read_text(encoding="utf-8")
+        self.assertIn("small-sat-1111", text)
+        self.assertIn("Confirmed ~/.env loads cleanly", text)
+
+        self.assertIsNone(
+            recover_conversation(
+                "does-not-exist-0000",
+                db_path=self.db_path,
+                brain_dir=self.brain_dir,
+                out_dir=self.tmp_path / "recovered",
+            )
+        )
+
     def test_cli_json_output(self):
         proc = subprocess.run(
             [

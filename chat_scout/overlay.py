@@ -11,6 +11,7 @@ from .engine import (
     DEFAULT_DB_PATH,
     analyze_cluster,
     build_merge_brief,
+    recover_conversation,
     search_chats,
 )
 
@@ -33,6 +34,7 @@ def run_overlay_query(
                 "conversation_id": m.conversation_id,
                 "title": m.title,
                 "step_count": m.step_count,
+                "pb_status": "LIVE" if m.has_pb else "NO .pb",
                 "action": dec.action if dec else "MATCH",
                 "reason": dec.reason if dec else "",
                 "link": m.link,
@@ -85,15 +87,17 @@ def launch_overlay(
     entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=6, padx=(0, 8))
     entry.focus_set()
 
-    tree = ttk.Treeview(root, columns=("action", "steps", "title", "link"), show="headings", height=10)
+    tree = ttk.Treeview(root, columns=("action", "pb", "steps", "title", "link"), show="headings", height=10)
     tree.heading("action", text="Role")
+    tree.heading("pb", text="State")
     tree.heading("steps", text="Steps")
     tree.heading("title", text="Conversation")
     tree.heading("link", text="Link")
-    tree.column("action", width=140, anchor=tk.W)
-    tree.column("steps", width=70, anchor=tk.E)
-    tree.column("title", width=310, anchor=tk.W)
-    tree.column("link", width=310, anchor=tk.W)
+    tree.column("action", width=130, anchor=tk.W)
+    tree.column("pb", width=70, anchor=tk.CENTER)
+    tree.column("steps", width=65, anchor=tk.E)
+    tree.column("title", width=280, anchor=tk.W)
+    tree.column("link", width=290, anchor=tk.W)
     tree.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 8))
 
     brief_box = tk.Text(
@@ -121,7 +125,7 @@ def launch_overlay(
             return
         data = run_overlay_query(q, db_path=db_path, brain_dir=brain_dir)
         for row in data["rows"]:
-            tree.insert("", tk.END, values=(row["action"], row["step_count"], row["title"], row["link"]))
+            tree.insert("", tk.END, values=(row["action"], row["pb_status"], row["step_count"], row["title"], row["link"]))
         brief_box.insert("1.0", data["merge_brief"])
         status_var.set(f"Found {len(data['rows'])} match(es). Double-click a row to copy its conversation:// link.")
 
@@ -130,13 +134,29 @@ def launch_overlay(
         if not sel:
             return
         vals = tree.item(sel[0], "values")
-        if len(vals) >= 4:
-            title = vals[2]
-            link = vals[3]
+        if len(vals) >= 5:
+            title = vals[3]
+            link = vals[4]
             md_link = f"[{title}]({link})"
             root.clipboard_clear()
             root.clipboard_append(md_link)
             status_var.set(f"Copied {md_link} — paste into any Antigravity chat to click & open.")
+
+    def recover_selected():
+        sel = tree.selection()
+        if not sel:
+            status_var.set("Select a row first to recover its transcript.")
+            return
+        vals = tree.item(sel[0], "values")
+        if len(vals) >= 5:
+            cid = vals[4].replace("conversation://", "")
+            out = recover_conversation(cid, db_path=db_path, brain_dir=brain_dir)
+            if out:
+                root.clipboard_clear()
+                root.clipboard_append(str(out))
+                status_var.set(f"Recovered to {out} (path copied to clipboard).")
+            else:
+                status_var.set(f"No recoverable content found for {cid}.")
 
     def copy_brief():
         txt = brief_box.get("1.0", tk.END).strip()
@@ -148,6 +168,7 @@ def launch_overlay(
     btn_frame = ttk.Frame(top)
     btn_frame.pack(side=tk.RIGHT)
     tk.Button(btn_frame, text="Search", command=do_search, bg="#238636", fg="#ffffff", relief=tk.FLAT, padx=12, pady=6).pack(side=tk.LEFT, padx=(0, 6))
+    tk.Button(btn_frame, text="Recover MD", command=recover_selected, bg="#1f6feb", fg="#ffffff", relief=tk.FLAT, padx=12, pady=6).pack(side=tk.LEFT, padx=(0, 6))
     tk.Button(btn_frame, text="Copy Brief", command=copy_brief, bg="#30363d", fg="#e6edf3", relief=tk.FLAT, padx=12, pady=6).pack(side=tk.LEFT)
 
     entry.bind("<Return>", do_search)

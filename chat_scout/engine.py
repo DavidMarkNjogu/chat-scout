@@ -10,6 +10,8 @@ from typing import Iterable
 
 DEFAULT_DB_PATH = Path(r"C:\Users\user pc\.gemini\antigravity\conversation_summaries.db")
 DEFAULT_BRAIN_DIR = Path(r"C:\Users\user pc\.gemini\antigravity\brain")
+DEFAULT_CONVERSATIONS_DIR = Path(r"C:\Users\user pc\.gemini\antigravity\conversations")
+DEFAULT_RECOVER_DIR = Path(__file__).resolve().parent.parent / "recovered"
 FTS_RESERVED = {"AND", "OR", "NOT", "NEAR"}
 STOPWORDS = {
     "i", "me", "my", "you", "your", "we", "our", "they", "them", "their", "it", "its",
@@ -40,6 +42,7 @@ class ChatMatch:
     score: float
     snippets: list[str]
     source: str  # "fts" | "transcript"
+    has_pb: bool = True
 
     @property
     def link(self) -> str:
@@ -292,7 +295,8 @@ def search_chats(
     query: str,
     db_path: Path = DEFAULT_DB_PATH,
     brain_dir: Path = DEFAULT_BRAIN_DIR,
-    limit: int = 15,
+    conversations_dir: Path = DEFAULT_CONVERSATIONS_DIR,
+    limit: int = 5,
 ) -> list[ChatMatch]:
     tokens = _tokenize(query)
     if not tokens:
@@ -307,6 +311,9 @@ def search_chats(
     )
     matches.update(transcript_matches)
 
+    for m in matches.values():
+        m.has_pb = (conversations_dir / f"{m.conversation_id}.pb").exists()
+
     ranked = sorted(
         matches.values(),
         key=lambda m: (m.score, m.step_count),
@@ -318,6 +325,68 @@ def search_chats(
         if top_score >= 40.0:
             ranked = [m for m in ranked if m.score >= max(20.0, top_score * 0.55)]
     return ranked[:limit]
+
+
+def recover_conversation(
+    conversation_id: str,
+    db_path: Path = DEFAULT_DB_PATH,
+    brain_dir: Path = DEFAULT_BRAIN_DIR,
+    out_dir: Path = DEFAULT_RECOVER_DIR,
+) -> Path | None:
+    chunks: list[tuple[int, int, int, str, str]] = []
+    title = "(untitled)"
+
+    if db_path.exists():
+        uri = f"file:{db_path.as_posix()}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True)
+        try:
+            row = conn.execute(
+                "SELECT title FROM conversation_summaries WHERE conversation_id = ?",
+                (conversation_id,),
+            ).fetchone()
+            if row and row[0]:
+                title = str(row[0])
+            chunks = conn.execute(
+                """
+                SELECT chunk_index, chunk_first_step, chunk_last_step,
+                       COALESCE(user_body, ''), COALESCE(agent_body, '')
+                FROM conversations_fts
+                WHERE conversation_id = ?
+                ORDER BY chunk_index
+                """,
+                (conversation_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+
+    transcript_lines: list[str] = []
+    if not chunks:
+        tpath = brain_dir / conversation_id / ".system_generated" / "logs" / "transcript.jsonl"
+        if tpath.exists():
+            transcript_lines = list(_extract_jsonl_text(tpath))
+
+    if not chunks and not transcript_lines:
+        return None
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    safe_slug = re.sub(r"[^A-Za-z0-9_-]+", "-", title).strip("-")[:40] or "chat"
+    out_file = out_dir / f"{conversation_id[:8]}-{safe_slug}.md"
+
+    with open(out_file, "w", encoding="utf-8") as f:
+        f.write(f"# Recovered Chat: {title} (`{conversation_id}`)\n\n")
+        if chunks:
+            for idx, s1, s2, u_body, a_body in chunks:
+                f.write(f"## Chunk {idx} (Steps {s1}-{s2})\n\n")
+                if u_body.strip():
+                    f.write("### User\n\n" + u_body.strip() + "\n\n")
+                if a_body.strip():
+                    f.write("### Assistant\n\n" + a_body.strip() + "\n\n")
+        else:
+            f.write("## Recovered Transcript Lines\n\n")
+            for line in transcript_lines:
+                f.write(line.strip() + "\n\n")
+
+    return out_file
 
 
 def analyze_cluster(
