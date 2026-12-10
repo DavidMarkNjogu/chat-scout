@@ -323,7 +323,10 @@ def search_chats(
     matches.update(transcript_matches)
 
     for m in matches.values():
-        m.has_pb = (conversations_dir / f"{m.conversation_id}.pb").exists()
+        m.has_pb = (
+            (conversations_dir / f"{m.conversation_id}.pb").exists()
+            or (conversations_dir / f"{m.conversation_id}.db").exists()
+        )
 
     ranked = sorted(
         matches.values(),

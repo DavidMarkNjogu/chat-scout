@@ -244,6 +244,7 @@ class TestChatScoutEngine(unittest.TestCase):
         conv_dir = self.tmp_path / "conversations"
         conv_dir.mkdir()
         (conv_dir / "master-40d07bf7.pb").write_bytes(b"fake-pb")
+        (conv_dir / "large-756f0a2f.db").write_bytes(b"fake-db")
 
         results = search_chats(
             "global env safe",
@@ -253,6 +254,7 @@ class TestChatScoutEngine(unittest.TestCase):
         )
         by_id = {r.conversation_id: r for r in results}
         self.assertTrue(by_id["master-40d07bf7"].has_pb)
+        self.assertTrue(by_id["large-756f0a2f"].has_pb)
         self.assertFalse(by_id["small-sat-1111"].has_pb)
 
         out_file = recover_conversation(
