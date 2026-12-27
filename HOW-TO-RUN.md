@@ -3,7 +3,7 @@
 **Read my chats:** double-click **My chats** on the Desktop. No internet, login or AI needed.
 The icon opens `C:\Users\user pc\chat-archive\index.html`. Any browser can open that file too.
 
-**Add new chats:** double-click `C:\Users\user pc\chat-archive\Update my chats.cmd`, or:
+**Add new chats:** double-click **Update my chats** on the Desktop (it opens `C:\Users\user pc\chat-archive\Update my chats.cmd`), or:
 
 ```powershell
 cd "C:\Users\user pc\Desktop\2026\chat-scout"; python -m chat_scout.archive
