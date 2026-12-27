@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My chats</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c4623f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H9l-5 4z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside id="side" aria-label="Chats">
+  <div class="brand"><h1>My chats</h1>
+    <button class="icon" id="theme" aria-label="Switch between light and dark"></button></div>
+  <label class="search"><span class="i" data-i="search"></span>
+    <input id="q" type="search" placeholder="Search every chat" autocomplete="off" aria-label="Search every chat"><kbd>Ctrl K</kbd></label>
+  <div class="filters">
+    <div class="seg" role="group" aria-label="App">
+      <button data-app="" aria-pressed="true">All</button><button data-app="claude" aria-pressed="false">Claude</button><button data-app="antigravity" aria-pressed="false">Antigravity</button>
+    </div>
+    <select id="project" aria-label="Project"></select>
+    <label class="auto"><input type="checkbox" id="auto"> Show automatic runs <span id="autos"></span></label>
+  </div>
+  <nav id="list" aria-label="Chat list"></nav>
+  <p id="foot"></p>
+</aside>
+<button id="shade" aria-label="Close the chat list" tabindex="-1"></button>
+<main>
+  <header>
+    <button class="icon" id="menu" aria-label="Open the chat list"></button>
+    <div class="head"><h2 id="title"></h2><p id="meta"></p></div>
+    <div class="acts" id="acts" hidden>
+      <button id="steps" aria-pressed="false"><span class="i" data-i="list"></span><span>My messages</span></button>
+      <button id="carry"><span class="i" data-i="copy"></span><span>Continue elsewhere</span></button>
+    </div>
+  </header>
+  <div id="body"><div id="scroll" tabindex="0"><article id="chat"></article></div>
+    <aside id="outline" aria-label="My messages in this chat" hidden></aside></div>
+  <button id="down" class="icon" aria-label="Go to the end" hidden></button>
+</main>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
