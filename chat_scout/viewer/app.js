@@ -25,9 +25,9 @@ function inline(s) {
   const keep = [];
   const hold = h => `\u0001${keep.push(h) - 1}\u0002`;
   s = esc(s.replace(/[\u0001\u0002]/g, '')).replace(/(`+)(.+?)\1/g, (_, t, c) => hold(`<code>${c.trim()}</code>`))
-    .replace(/!?\[([^\]]*)\]\((?:&lt;)?((?:[^()\s]|\([^()]*\))+?)(?:&gt;)?(?:\s+&quot;.*?&quot;)?\)/g, (_, t, u) =>
+    .replace(/!?\[([^\]]*)\]\((?:&lt;)?((?:[^()\s\u0001\u0002]|\([^()\u0001\u0002]*\))+?)(?:&gt;)?(?:\s+&quot;.*?&quot;)?\)/g, (_, t, u) =>
       hold(/^https?:\/\//.test(u) ? `<a href="${u}" target="_blank" rel="noopener noreferrer">${t || u}</a>` : (t || u)))
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:])/g, (_, a, u) => a + hold(`<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`))
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)\u0001\u0002]+[^\s<).,;:\u0001\u0002])/g, (_, a, u) => a + hold(`<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`))
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[^\w*])\*([^*\s][^*]*?)\*(?![\w*])/g, '$1<em>$2</em>').replace(/~~(.+?)~~/g, '<s>$1</s>');
   for (let n = 0; n < 4 && s.includes('\u0001'); n++) s = s.replace(/\u0001(\d+)\u0002/g, (_, i) => keep[i]);
   return s;

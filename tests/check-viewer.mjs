@@ -40,6 +40,12 @@ try {
     window.CHAT = o; slow.sort((a, b) => b[0] - a[0]); return { n, total: all.length, bad, slow: slow.slice(0, 2) };
   });
   say(r.n === r.total && !r.bad.length, `${r.n} of ${r.total} chats open. ${r.bad.slice(0, 3)} Slowest: ${JSON.stringify(r.slow)}`);
+  const attack = await g.evaluate(async () => {
+    window.hit = 0; const box = document.createElement('div'); document.body.append(box); const tests = ['http://x[a](https://z/onmouseover=hit=1//)', '[a](javascript:hit=1)', '<img src=x onerror=hit=1>', '**<script>hit=1</script>**', '`<img src=x onerror=hit=1>`', '[x](https://a"onmouseover=hit=1)'];
+    box.innerHTML = tests.map(md).join(''); await new Promise(r => setTimeout(r, 300));
+    const bad = [...box.querySelectorAll('*')].filter(e => ['IMG', 'SCRIPT'].includes(e.tagName) || [...e.attributes].some(a => /^on/i.test(a.name)) || /^javascript/i.test(e.getAttribute('href') || '')).length; box.remove(); return bad + window.hit;
+  });
+  say(attack === 0, `code hidden inside a message does not run (${attack} got through)`);
   await g.evaluate(() => open(all.find(c => c.app === 'claude' && c.tools > 100 && c.you > 5).id)); await g.waitForTimeout(600);
   await g.click('#theme'); await g.locator('#chat details[data-from]').first().locator('summary').first().click(); await g.waitForTimeout(300);
   say(await g.locator('#chat .tools, #chat details[open] pre').count() > 0, 'the steps inside a reply unfold');

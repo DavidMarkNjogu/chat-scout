@@ -37,7 +37,7 @@ CLAUDE_TITLES = HOME / "AppData/Roaming/Claude/claude-code-sessions"
 GEMINI = HOME / ".gemini"
 OUT = HOME / "chat-archive"
 VIEWER = Path(__file__).parent / "viewer"
-FORMAT = 4          # raise this when the saved format changes, to rebuild every chat
+FORMAT = 5          # raise this when the saved format changes, to rebuild every chat
 CAP = 1500          # characters kept from each tool's input and output
 AGENT_CAP = 20000   # helpers' reports are worth keeping in full
 
@@ -58,10 +58,20 @@ SECRETS = [
     re.compile(r"\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}"),
     re.compile(r"(?<=://)[^\s:/@]+:[^\s:/@]+(?=@)"),
 ]
-# NAME=value or "name": "value", when the name says it is private
+SECRETS += [
+    re.compile(r"(?i)(?<=bearer )[A-Za-z0-9._~+/=-]{16,}"),
+    re.compile(r"\bwhsec_[A-Za-z0-9+/=]{16,}|\bSG\.[\w-]{16,}\.[\w-]{16,}|\bxai-[A-Za-z0-9]{20,}"),
+    re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b"),                       # Telegram bot
+    re.compile(r"\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}"),                    # stored password
+    re.compile(r"(?i)(?<=[?&]key=)[\w-]{16,}|(?<=[?&]token=)[\w.-]{16,}|(?<=--token )[\w.-]{12,}|(?<=--password )\S{6,}"),
+]
+# NAME=value, "name": "value", \"name\": \"value\" and **Name**: `value`, when the name says it is private
+GAP = r"""[\\"'`*_ \t]*(?:=|:(?!:))[\\"'`* \t]*"""
 NAMED = re.compile(
-    r"""((?:[A-Za-z0-9_-]*(?:api[_-]?key|secret|token|passwd|password|passkey|credential|private[_-]?key|service[_-]?role)[A-Za-z0-9_]*)["']?\s*[:=]\s*["']?)([^\s"'`,;<>(){}\[\]$]{8,})""",
-    re.I)
+    r"([A-Za-z0-9_-]*(?:api[_-]?key|secret|token|passkey|credential|private[_-]?key|service[_-]?role|"
+    r"consumer[_-]?key|encryption[_-]?key|access[_-]?key|auth[_-]?key|anon[_-]?key)[A-Za-z0-9_]*" + GAP + r")([^\s\"'`\\,;<>(){}\[\]|]{8,})", re.I)
+PASSWORD = re.compile(
+    r"((?:\b|_)(?:[A-Za-z0-9]+[_-])*(?:password|passwd|passcode|pwd|pass)(?:" + GAP + r"|[ \t]+(?:is[ \t]+)?[\"'`]))([^\s\"'`\\,;<>(){}\[\]|]{6,})", re.I)
 HIDDEN = "[secret hidden]"
 
 
@@ -72,16 +82,24 @@ def hide_secrets(text: str) -> str:
     def named(m: re.Match) -> str:
         v = m.group(2)
         # a real secret mixes letters and digits; code like token=getToken does not
-        looks_real = re.search(r"\d", v) and re.search(r"[A-Za-z]", v) and "process.env" not in v
-        return m.group(1) + (HIDDEN if looks_real else v)
+        real = re.search(r"\d", v) and re.search(r"[A-Za-z]", v) and "process.env" not in v
+        return m.group(1) + (HIDDEN if real else v)
 
-    return NAMED.sub(named, text)
+    def password(m: re.Match) -> str:
+        v = m.group(2)
+        # leave ordinary words and code (password: string, password=form.password) readable
+        real = (re.search(r"\d", v) or re.search(r"[!@#%^&+]", v) or re.search(r"[a-z][A-Z]", v)) and not re.search(r"process\.env|os\.environ|^\w+\.\w+", v)
+        return m.group(1) + (HIDDEN if real else v)
+
+    return PASSWORD.sub(password, NAMED.sub(named, text))
 
 
 # ---------------------------------------------------------------- helpers
 
 def cut(text: str, cap: int = CAP) -> str:
-    return text if len(text) <= cap else f"{text[:cap]}\n... ({len(text) - cap:,} more characters not kept)"
+    """Hide first, then cut: half a key is still a leak."""
+    size, text = len(text), hide_secrets(text[:cap + 5000])
+    return text if len(text) <= cap else f"{text[:cap]}\n... ({max(size, len(text)) - cap:,} more characters not kept)"
 
 
 def iso(value) -> str:
@@ -111,7 +129,7 @@ NOISE = re.compile(
     r"<(system-reminder|ide_opened_file|ide_selection|browser_instruction|local-command-caveat|"
     r"local-command-stdout|command-message|ADDITIONAL_METADATA|EPHEMERAL_MESSAGE|USER_SETTINGS_CHANGE)\b[^>]*>.*?</\1>", re.S)
 MACHINE = ("<task-notification", "<agent-message", "<side-sessions-event", "<ci-monitor-event",
-           "<cross-session-message", "Caveat: The messages below", "[Request interrupted")
+           "<cross-session-message", "<scheduled-task", "Caveat: The messages below", "[Request interrupted")
 
 
 def human_text(text: str) -> str:
@@ -123,6 +141,11 @@ def human_text(text: str) -> str:
     return text.strip()
 
 
+def is_machine(text: str) -> bool:
+    """Text an app or another agent put in the user's place."""
+    return text.lstrip().startswith(MACHINE) or human_text(text).startswith(MACHINE)
+
+
 def tool_summary(name: str, args: dict) -> str:
     for key in ("description", "file_path", "toolSummary", "AbsolutePath", "TargetFile", "pattern", "query",
                 "url", "skill", "title", "command", "CommandLine", "prompt", "action", "recap"):
@@ -131,7 +154,7 @@ def tool_summary(name: str, args: dict) -> str:
             v = v.strip().strip('"')
             if key in ("file_path", "AbsolutePath", "TargetFile"):
                 v = re.split(r"[\\/]+", v)[-1]
-            return " ".join(v.split())[:140]
+            return hide_secrets(" ".join(v[:4000].split()))[:140]
     return ""
 
 
@@ -175,7 +198,7 @@ def read_claude(path: Path, out: Path) -> dict:
     title = cwd = ""
     unknown = 0
 
-    def person(content, when, uid):
+    def person(content, when, uid, sure=True):
         text, pics = [], []
         for b in blocks(content):
             if b.get("type") == "text":
@@ -185,11 +208,11 @@ def read_claude(path: Path, out: Path) -> dict:
                 if name:
                     pics.append(name)
         raw = "\n".join(text)
-        if raw.lstrip().startswith(MACHINE):
+        if is_machine(raw):
             return
         clean = human_text(raw)
         if clean or pics:
-            items.append({"r": "u", "x": hide_secrets(clean), "t": when, "k": uid, **({"i": pics} if pics else {})})
+            items.append({"r": "u", "x": hide_secrets(clean), "t": when, "k": uid, **({"i": pics} if pics else {}), **({} if sure else {"o": 1})})
 
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -259,16 +282,17 @@ def read_claude(path: Path, out: Path) -> dict:
             if origin.get("kind") == "peer":
                 items.append({"r": "p", "x": hide_secrets(NOISE.sub("", result_text(content)).strip()), "t": when, "k": uid})
             elif origin.get("kind", "human") == "human":
-                person(content, when, uid)
+                person(content, when, uid, sure=bool(origin))
 
     # A message typed while Claude was busy, then never delivered, exists only in the queue
-    have = " ".join(" ".join(i["x"].split()) for i in items if i["r"] in "up")
+    have = [" ".join(i["x"].split()) for i in items if i["r"] in "up"]
     for text, when in queued:
         clean = human_text(text)
         flat = " ".join(hide_secrets(clean).split())
-        if clean and not text.lstrip().startswith(MACHINE) and flat not in have:
+        # several queued messages can be delivered as one, so a long one may sit inside another
+        if clean and not is_machine(text) and not any(flat == h or (len(flat) > 40 and flat in h) for h in have):
             items.append({"r": "u", "x": hide_secrets(clean), "t": when, "q": 1})
-            have += " " + flat
+            have.append(flat)
     items.sort(key=lambda i: i["t"] or "")   # stable: equal times keep file order
     return {"items": items, "title": title, "cwd": cwd, "skipped": unknown}
 
@@ -288,42 +312,50 @@ def claude_titles() -> dict[str, dict]:
 
 # ---------------------------------------------------------------- Antigravity
 
-def read_antigravity(path: Path, _out: Path) -> dict:
-    items, unknown = [], 0
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            try:
-                d = json.loads(line)
-            except ValueError:
-                unknown += 1
-                continue
-            source, kind, when = d.get("source"), d.get("type"), iso(d.get("created_at"))
-            text = d.get("content") if isinstance(d.get("content"), str) else ""
-            if kind == "USER_INPUT":
-                asked = re.search(r"<USER_REQUEST>(.*?)</USER_REQUEST>", text, re.S)
-                clean = human_text(asked.group(1) if asked else text)
-                if clean:
-                    items.append({"r": "u", "x": hide_secrets(clean), "t": when})
-            elif kind == "PLANNER_RESPONSE":
-                if text.strip():
-                    items.append({"r": "a", "x": hide_secrets(text.strip()), "t": when})
-                for call in d.get("tool_calls") or []:
-                    args = call.get("args") if isinstance(call.get("args"), dict) else {}
-                    full = "\n".join(f"{k}: {v}" for k, v in args.items() if k not in ("toolAction", "toolSummary"))
-                    items.append({"r": "t", "n": call.get("name", "tool"), "s": hide_secrets(tool_summary("", args)),
-                                  "in": hide_secrets(cut(full)), "out": "", "t": when})
-            elif source == "MODEL" and items:
-                # a tool's answer belongs to the first call still waiting for one
-                run = []
-                for item in reversed(items):
-                    if item["r"] != "t":
-                        break
-                    run.append(item)
-                waiting = [i for i in reversed(run) if not i["out"]]
-                if waiting:
-                    waiting[0]["out"] = hide_secrets(cut(text or str(d.get("error") or "") or "(no output)"))
-                    if d.get("status") == "ERROR":
-                        waiting[0]["err"] = 1
+def read_antigravity(paths: list[str]) -> dict:
+    """Antigravity keeps several copies of a chat and none is complete, so join them by step."""
+    items, unknown, steps = [], 0, {}
+    for path in paths:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    unknown += 1
+                    continue
+                key = (d.get("step_index"), d.get("type"), d.get("created_at"))
+                if key not in steps or len(line) > steps[key][0]:
+                    steps[key] = (len(line), d)
+    ordered = sorted((d for _, d in steps.values()), key=lambda d: (iso(d.get("created_at")), d.get("step_index") or 0))
+    for d in ordered:
+        source, kind, when = d.get("source"), d.get("type"), iso(d.get("created_at"))
+        text = d.get("content") if isinstance(d.get("content"), str) else ""
+        if kind == "USER_INPUT":
+            asked = re.search(r"<USER_REQUEST>(.*?)</USER_REQUEST>", text, re.S)
+            # comments typed on a plan sit outside the request itself
+            clean = human_text(asked.group(1) + "\n\n" + text[:asked.start()] + text[asked.end():] if asked else text)
+            if clean:
+                items.append({"r": "u", "x": hide_secrets(clean), "t": when})
+        elif kind == "PLANNER_RESPONSE":
+            if text.strip():
+                items.append({"r": "a", "x": hide_secrets(text.strip()), "t": when})
+            for call in d.get("tool_calls") or []:
+                args = call.get("args") if isinstance(call.get("args"), dict) else {}
+                full = "\n".join(f"{k}: {v}" for k, v in args.items() if k not in ("toolAction", "toolSummary"))
+                items.append({"r": "t", "n": call.get("name", "tool"), "s": hide_secrets(tool_summary("", args)),
+                              "in": hide_secrets(cut(full)), "out": "", "t": when})
+        elif source == "MODEL" and items:
+            # a tool's answer belongs to the first call still waiting for one
+            run = []
+            for item in reversed(items):
+                if item["r"] != "t":
+                    break
+                run.append(item)
+            waiting = [i for i in reversed(run) if not i["out"]]
+            if waiting:
+                waiting[0]["out"] = hide_secrets(cut(text or str(d.get("error") or "") or "(no output)"))
+                if d.get("status") == "ERROR":
+                    waiting[0]["err"] = 1
     return {"items": items, "title": "", "cwd": "", "skipped": unknown}
 
 
@@ -351,9 +383,9 @@ def antigravity_jobs() -> list[dict]:
         ids = set(info) | set(bodies) | {p.name for p in (base / "brain").glob("*") if p.is_dir()}
         for cid in ids:
             logs = base / "brain" / cid / ".system_generated" / "logs"
-            files = [p for p in (logs / "transcript_full.jsonl", logs / "transcript.jsonl") if p.exists()]
+            files = [str(p) for p in (logs / "transcript_full.jsonl", logs / "transcript.jsonl") if p.exists()]
             row = info.get(cid)
-            job = {"id": cid, "app": "antigravity", "path": str(files[0]) if files else None,
+            job = {"id": cid, "app": "antigravity", "path": files[0] if files else None, "paths": files,
                    "title": (row[1] or row[2]) if row else "", "date": iso(row[3]) if row else "",
                    "cwd": "", "parent": (row[5] if row else "") or parents.get(cid, ""),
                    "via": "Antigravity command line" if root.endswith("cli") else "Antigravity"}
@@ -366,10 +398,14 @@ def antigravity_jobs() -> list[dict]:
                     continue
                 job["body"] = body
             old = best.get(cid)
-            size = os.path.getsize(files[0]) if files else 0
+            size = sum(os.path.getsize(f) for f in files)
+            shared = (old["paths"] if old else []) + files
             job["size"] = size
             if old is None or size > old["size"] or (not size and not old["size"] and len(job.get("body", [])) > len(old.get("body", []))):
                 best[cid] = job
+            if shared:
+                best[cid]["paths"] = shared
+                best[cid]["path"] = best[cid]["path"] or shared[0]
     return list(best.values())
 
 
@@ -379,8 +415,7 @@ def build(job: dict) -> dict:
     """Runs in its own process. Returns the index row; writes the chat."""
     out = Path(job["out"])
     if job.get("path"):
-        reader = read_claude if job["app"] == "claude" else read_antigravity
-        chat = reader(Path(job["path"]), out)
+        chat = read_claude(Path(job["path"]), out) if job["app"] == "claude" else read_antigravity(job["paths"])
         note = ""
     else:
         items = []
@@ -407,6 +442,15 @@ def build(job: dict) -> dict:
         if first:
             chat["copied"], items = first, items[first:]
 
+    first = next((i for i in items if i["r"] == "u"), None)
+    if first and first.get("o") and job.get("parent") and not job.get("side"):
+        first["r"] = "p"            # a chat started by another chat: that chat wrote the opening message
+    page = out / "data" / "c" / f"{job['id']}.js"
+    old = read_chat(page)
+    if page.exists() and not old:
+        shutil.copyfile(page, page.with_name(page.name + ".broken"))
+    if old:
+        items = keep_old(old["items"], items)
     first_words = next((i["x"] for i in items if i["r"] == "u" and i["x"]), "")
     title = hide_secrets(" ".join((job.get("title") or chat["title"] or first_words or "Untitled chat").split()))[:120]
     dates = [i["t"] for i in items if i["t"]]
@@ -419,17 +463,33 @@ def build(job: dict) -> dict:
         "parent": job.get("parent", ""), "side": bool(job.get("side")), "note": note,
         "copied": chat.get("copied", 0), "stamp": job["stamp"],
     }
-    old = read_chat(out / "data" / "c" / f"{job['id']}.js")
-    if old and old["row"]["you"] + old["row"]["replies"] > row["you"] + row["replies"] and job["stamp"].split(":")[0] == old["row"]["stamp"].split(":")[0]:
-        return old["row"]         # the source shrank: keep the fuller copy
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "chat"
     folder = re.sub(r'[<>:"/\\|?*]', "_", row["project"])
     row["md"] = f"text/{folder}/{(row['start'] or 'undated')[:10]}-{slug}-{row['id'][:6]}.md"
-    if old and old["row"].get("md") not in (None, row["md"]):
-        (out / old["row"]["md"]).unlink(missing_ok=True)   # our own file, renamed
     write(out / row["md"], as_markdown(row, items))
     write(out / "data" / "c" / f"{row['id']}.js", "CHAT(" + json.dumps({"row": row, "items": items}, ensure_ascii=False, separators=(",", ":")) + ")")
+    if old and old["row"].get("md") not in (None, row["md"]):
+        (out / old["row"]["md"]).unlink(missing_ok=True)   # our own file under its old name, after the new one is safe
     return row
+
+
+def keep_old(old: list[dict], new: list[dict]) -> list[dict]:
+    """Add back any message that was saved before and is not in the source any more."""
+    same = {(i["r"], i["t"], hide_secrets(i["x"])[:40]) for i in new if "x" in i}
+    texts = collections.Counter(i["x"] for i in new if "x" in i)
+    everything = "\n".join(i["x"] for i in new if "x" in i)
+    back = []
+    for i in old:
+        if i["r"] not in "ua":
+            continue
+        i["x"] = hide_secrets(i["x"])
+        if texts[i["x"]] > 0:
+            texts[i["x"]] -= 1
+            continue
+        if (i["r"], i["t"], i["x"][:40]) in same or (i["r"] == "u" and is_machine(i["x"])) or (len(i["x"]) > 40 and i["x"] in everything):
+            continue
+        back.append(i)
+    return sorted(new + back, key=lambda i: i["t"] or "") if back else new
 
 
 def read_chat(path: Path) -> dict | None:
@@ -507,8 +567,8 @@ def run(out: Path, only: str = "", workers: int = 3) -> None:
             continue
         job["out"] = str(out)
         if job.get("path"):
-            s = os.stat(job["path"])
-            job["stamp"] = f"{FORMAT}:{s.st_size}:{int(s.st_mtime)}:{job['title']}"
+            s = [os.stat(p) for p in job.get("paths") or [job["path"]]]
+            job["stamp"] = f"{FORMAT}:{sum(x.st_size for x in s)}:{int(max(x.st_mtime for x in s))}:{job['title']}"
         else:
             job["stamp"] = f"{FORMAT}:gone:{len(job.get('body', []))}+{len(job.get('prompts', []))}:{job['title']}"
         old = read_chat(out / "data" / "c" / f"{job['id']}.js")

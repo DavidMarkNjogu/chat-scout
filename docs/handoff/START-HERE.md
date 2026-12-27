@@ -6,10 +6,10 @@ Run it: [HOW-TO-RUN.md](../../HOW-TO-RUN.md). Original request: [the brief](../b
 
 ## The idea in five lines
 1. `archive.py` reads the apps' own files. It never writes to them.
-2. It hides keys and passwords, then writes each chat twice: `data/c/<id>.js` for the page, `text/<project>/*.md` for AI agents.
+2. It hides the kinds of keys and passwords it knows (it can miss an unusual one), then writes each chat twice: `data/c/<id>.js` for the page, `text/<project>/*.md` for AI agents.
 3. `viewer/` is the page. It is copied next to the data.
 4. A page opened by double-click can't load JSON, but it can load scripts. So each data file calls one function: `INDEX(...)`, `CHAT(...)` or `WORDS(...)`.
-5. `check_archive.py` counts again from the originals with separate code.
+5. `check_archive.py` reads the originals again and compares, for both apps.
 
 ## I want to change...
 
@@ -26,7 +26,7 @@ Run it: [HOW-TO-RUN.md](../../HOW-TO-RUN.md). Original request: [the brief](../b
 Afterwards run `python -m chat_scout.archive` and reload the page.
 
 ## Must not change
-- Source files are read-only. A chat already saved is never removed.
+- Source files are read-only. A message already saved is never removed, even if the app shortens or deletes its file.
 - The archive stays out of git and off the internet: it is every private conversation.
 - No server and no installs. It has to open in ten years.
 
