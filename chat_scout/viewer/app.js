@@ -85,7 +85,7 @@ function when(t) {
 // one instruction, sent by a script or by another AI, not a conversation Marcus had
 const automatic = c => c.via === 'Antigravity command line' && c.you <= 1;
 const visible = () => all.filter(c => ($('auto').checked || !automatic(c)) && (!app || c.app === app) && (!$('project').value || c.project === $('project').value));
-const row = (c, extra = '', at = '') => `<button class="row" data-id="${esc(c.id)}"${at !== '' ? ` data-at="${at}"` : ''} aria-current="${current?.id === c.id}"><b>${esc(c.title)}</b><small>${esc(c.project)} · ${c.side ? 'Side chat · ' : ''}${date(c.end, { day: 'numeric', month: 'short' })}</small>${extra}</button>`;
+const row = (c, extra = '', at = '') => `<button class="row" data-id="${esc(c.id)}"${at !== '' ? ` data-at="${at}"` : ''} aria-current="${current?.id === c.id}"><b>${esc(c.title)}</b><small>${esc(c.project)} · ${c.side ? '<i class="side">Side chat</i> · ' : ''}${date(c.end, { day: 'numeric', month: 'short' })}</small>${extra}</button>`;
 function mark(text, terms) {
   const at = Math.max(0, Math.min(...terms.map(t => text.toLowerCase().indexOf(t)).filter(n => n >= 0)) - 40);
   const bit = (at ? '... ' : '') + text.slice(at, at + 170).replace(/\s+/g, ' ');
@@ -168,7 +168,7 @@ function outline() {
   $('outline').innerHTML = items.map((it, n) => it.r === 'u' ? `<button data-go="${n}">${esc(it.x.slice(0, 110) || 'Picture')}<small>${date(it.t, { day: 'numeric', month: 'short' })} ${clock(it.t)}</small></button>` : '').join('') || '<p class="empty">You sent no messages in this chat.</p>';
 }
 window.CHAT = c => {
-  current = c.row; items = c.items; document.title = current.title;
+  current = c.row; items = c.items; document.title = current.title; $('chat').dataset.view = current.app;
   $('title').textContent = current.title;
   $('meta').textContent = `${current.via} · ${current.project} · ${date(current.start)}${date(current.start) !== date(current.end) ? ' to ' + date(current.end) : ''} · ${current.you} from you, ${current.replies} ${current.replies === 1 ? 'reply' : 'replies'}`;
   $('chat').innerHTML = html(); $('acts').hidden = false; outline();

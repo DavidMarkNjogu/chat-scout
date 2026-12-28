@@ -16,6 +16,8 @@ Run it: [HOW-TO-RUN.md](../../HOW-TO-RUN.md). Original request: [the brief](../b
 | What | File | Look for |
 |---|---|---|
 | Colours | `chat_scout/viewer/app.css` | `:root` near the top: light, then dark |
+| How see-through the bars are | `chat_scout/viewer/app.css` | `--glass`, just under the line that starts `/* Glass` |
+| How Antigravity chats look, apart from Claude's | `chat_scout/viewer/app.css` | `[data-view=antigravity]` |
 | Words on buttons | `chat_scout/viewer/index.html` | the words themselves |
 | How messages look | `chat_scout/viewer/app.js` | `function html()` |
 | What "Continue elsewhere" copies | `chat_scout/viewer/app.js` | `function carry()` |
@@ -29,6 +31,9 @@ Afterwards run `python -m chat_scout.archive` and reload the page.
 - Source files are read-only. A message already saved is never removed, even if the app shortens or deletes its file.
 - The archive stays out of git and off the internet: it is every private conversation.
 - No server and no installs. It has to open in ten years.
+
+## Side chats
+Questions asked with `/btw` are kept as their own chat, marked "Side chat", with a button back to the main one. The rule is in `archive.py`: look for `sideChat`.
 
 ## Not kept
 - Screenshots that tools took, the assistant's private thinking, and tool output past 1,500 characters.
